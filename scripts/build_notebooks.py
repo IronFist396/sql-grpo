@@ -28,8 +28,15 @@ INSTALL = '''\
 !pip install --upgrade -qqq uv
 try: import numpy, PIL; _numpy = f"numpy=={numpy.__version__}"; _pil = f"pillow=={PIL.__version__}"
 except Exception: _numpy, _pil = "numpy", "pillow"
-!uv pip install -qqq --upgrade vllm==0.11.2 {_numpy} {_pil} torchvision bitsandbytes xformers unsloth
-!uv pip install -qqq triton "huggingface_hub>=0.34.0" "datasets==4.3.0"
+# Keep Kaggle's preinstalled pyarrow: upgrading it mid-session mixes old/new binaries
+# ("pyarrow.lib.Array size changed"). Read the version without importing pyarrow.
+import importlib.metadata as _md
+try: _pyarrow = f"pyarrow=={_md.version('pyarrow')}"
+except Exception: _pyarrow = "pyarrow"
+!uv pip install -qqq --upgrade vllm==0.11.2 {_numpy} {_pil} {_pyarrow} torchvision bitsandbytes xformers unsloth
+!uv pip install -qqq triton "huggingface_hub>=0.34.0" "datasets==4.3.0" {_pyarrow}
+# torchcodec (audio/video) is unused here and its broken FFmpeg link only produces noisy tracebacks
+!pip uninstall -y -q torchcodec
 try:
     import importlib.metadata as _md
     _torch_v = tuple(int(p) for p in _md.version("torch").split("+")[0].split(".")[:2])
@@ -40,6 +47,9 @@ _torchao = "torchao>=0.16.0" if _torch_v >= (2, 10) else "torchao>=0.16.0,<0.18.
 !uv pip install -qqq transformers==4.57.6
 !uv pip install -qqq --no-deps trl==0.22.2
 !pip install -q --no-deps --force-reinstall "git+{REPO_URL}"
+# Check the stack imports cleanly in a fresh process. If this passes but a later cell fails with
+# binary-incompatibility errors, the kernel holds stale modules: restart the kernel and skip this cell.
+!python -c "import pyarrow.parquet, datasets, trl, vllm; print('imports OK: datasets', datasets.__version__, '| trl', trl.__version__, '| vllm', vllm.__version__)"
 '''
 
 VERSIONS = '''\
