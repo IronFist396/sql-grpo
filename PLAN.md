@@ -160,7 +160,11 @@ The database engine is the real judge of validity.
 ### 4.1 Extraction (`extract.py`)
 - The model is instructed to answer with exactly one fenced block: ```` ```sql ... ``` ````.
 - Strip any `<think>...</think>` first (Qwen3 non-thinking mode may still emit an empty one).
-- Take the **last** ```` ```sql ```` block. Fallback: a bare ```` ``` ```` block. If neither exists → `None` (reward 0).
+- Take the **last** ```` ```sql ```` block. Fallback: a bare ```` ``` ```` block. If neither exists, accept the
+  whole answer **if it starts with `SELECT`/`WITH`**, else `None` (reward 0).
+  *Why (found in the first Kaggle run):* Qwen3-1.7B in non-thinking mode answers with plain SQL and ignores the
+  "use a ```sql block" instruction. Requiring fences scored 0% on everything, which also leaves GRPO with no
+  learning signal (every group all-zero).
 - Strip whitespace and a trailing `;`. If more than one statement remains (split on `;` outside quotes; a simple
   check is fine) → `None`.
 

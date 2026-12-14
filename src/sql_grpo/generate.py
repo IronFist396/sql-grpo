@@ -41,7 +41,24 @@ def load_model(cfg: Config):
         use_gradient_checkpointing="unsloth",
         random_state=cfg.seed,
     )
+    _check_lm_head(model)
     return model, tokenizer
+
+
+def _check_lm_head(model) -> None:
+    """Qwen3-1.7B ties lm_head to the input embeddings. transformers may warn 'lm_head.weight newly
+    initialized' while loading; verify the HF-side head really equals the embeddings (training uses it)."""
+    try:
+        import torch
+
+        emb = model.get_input_embeddings().weight
+        head = model.get_output_embeddings().weight
+        tied = emb.data_ptr() == head.data_ptr() or (emb.shape == head.shape and torch.equal(emb, head))
+        print(f"[load_model] lm_head tied to input embeddings: {tied}", flush=True)
+        if not tied:
+            print("[load_model] WARNING: lm_head differs from embeddings; training logprobs would be wrong", flush=True)
+    except Exception as e:  # diagnostic only
+        print(f"[load_model] lm_head check skipped: {e}", flush=True)
 
 
 def load_adapter(model, adapter: str):

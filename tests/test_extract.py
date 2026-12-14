@@ -15,9 +15,18 @@ def test_bare_block_fallback():
 
 
 def test_missing_block_returns_none():
-    assert extract_sql("SELECT name FROM t") is None
+    assert extract_sql("The answer is the singer table.") is None
     assert extract_sql("") is None
     assert extract_sql(None) is None
+
+
+def test_bare_sql_accepted():
+    # what Qwen3-1.7B actually emits in non-thinking mode
+    assert extract_sql("SELECT COUNT(*) FROM singer;") == "SELECT COUNT(*) FROM singer"
+    assert extract_sql("<think>\n\n</think>\n\nselect a from t") == "select a from t"
+    assert extract_sql("WITH x AS (SELECT 1) SELECT * FROM x") == "WITH x AS (SELECT 1) SELECT * FROM x"
+    assert extract_sql("SELECT 1; SELECT 2;") is None  # still single statement only
+    assert extract_sql("Here is the query: SELECT 1") is None  # prose before SQL is not accepted
 
 
 def test_think_tags_are_stripped():

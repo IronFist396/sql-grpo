@@ -56,19 +56,28 @@ def split_statements(sql: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+_BARE_SQL_RE = re.compile(r"^\s*(?:sql\s*\n)?\s*((?:SELECT|WITH)\b.*)$", re.DOTALL | re.IGNORECASE)
+
+
 def extract_sql(text: str | None) -> str | None:
     """Return the single SQL statement in the completion, or None.
 
-    Takes the last ```sql block (fallback: last fenced block of any kind), strips a trailing ';',
-    and rejects multi-statement answers.
+    Takes the last ```sql block (fallback: last fenced block of any kind). If there is no fenced block,
+    accepts a bare answer that starts with SELECT/WITH (Qwen3 non-thinking often answers with plain SQL
+    despite the instruction). Strips a trailing ';' and rejects multi-statement answers.
     """
     if not text:
         return None
     text = strip_think(text)
     blocks = _SQL_BLOCK_RE.findall(text) or _ANY_BLOCK_RE.findall(text)
-    if not blocks:
-        return None
-    statements = split_statements(blocks[-1])
+    if blocks:
+        candidate = blocks[-1]
+    else:
+        m = _BARE_SQL_RE.match(text)
+        if not m:
+            return None
+        candidate = m.group(1)
+    statements = split_statements(candidate)
     if len(statements) != 1:
         return None
     return statements[0]
