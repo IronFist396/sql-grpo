@@ -25,6 +25,7 @@ os.environ["UNSLOTH_VLLM_STANDBY"] = "1"    # as in Unsloth's official Kaggle GR
 # Mirrors the install cell of Unsloth's Kaggle Qwen3 GRPO notebook (T4 branch), then installs our package
 # with --no-deps so it can't disturb the pinned stack.
 INSTALL = '''\
+assert "YOUR_GITHUB_USER" not in REPO_URL, "Set REPO_URL in the settings cell"
 !pip install --upgrade -qqq uv
 try: import numpy, PIL; _numpy = f"numpy=={numpy.__version__}"; _pil = f"pillow=={PIL.__version__}"
 except Exception: _numpy, _pil = "numpy", "pillow"
@@ -46,7 +47,8 @@ _torchao = "torchao>=0.16.0" if _torch_v >= (2, 10) else "torchao>=0.16.0,<0.18.
 !uv pip install -qqq --no-deps --upgrade "{_torchao}"
 !uv pip install -qqq transformers==4.57.6
 !uv pip install -qqq --no-deps trl==0.22.2
-!pip install -q --no-deps --force-reinstall "git+{REPO_URL}"
+# GIT_TERMINAL_PROMPT=0: fail fast instead of hanging on a username prompt if the repo URL is wrong or private
+!GIT_TERMINAL_PROMPT=0 pip install -q --no-deps --force-reinstall "git+{REPO_URL}"
 # Check the stack imports cleanly in a fresh process. If this passes but a later cell fails with
 # binary-incompatibility errors, the kernel holds stale modules: restart the kernel and skip this cell.
 !python -c "import pyarrow.parquet, datasets, trl, vllm; print('imports OK: datasets', datasets.__version__, '| trl', trl.__version__, '| vllm', vllm.__version__)"
