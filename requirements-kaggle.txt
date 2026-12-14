@@ -1,0 +1,20 @@
+# Kaggle GPU stack for T4 (compute capability 7.5), mirrored from Unsloth's official
+# Kaggle Qwen3 GRPO notebook. The notebooks' install cell runs the equivalent commands
+# (with uv, and keeping Kaggle's preinstalled numpy/pillow versions).
+#
+# After the day-1 smoke test passes, the notebook prints the resolved versions of the
+# unpinned packages (unsloth, unsloth_zoo, torch, xformers, triton, peft). Copy them in
+# here so later runs are reproducible.
+vllm==0.11.2              # T4 pin: newer vLLM drops the V0 engine needed for compute capability < 8.0
+transformers==4.57.6
+trl==0.22.2               # installed with --no-deps
+datasets==4.3.0
+huggingface_hub>=0.34.0
+torchao>=0.16.0,<0.18.0   # installed with --no-deps; upper bound only needed when torch < 2.10
+unsloth                   # unpinned upstream; pin after smoke test
+unsloth_zoo               # pulled in by unsloth; pin after smoke test
+xformers
+bitsandbytes
+triton
+torchvision
+wandb

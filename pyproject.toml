@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sql_grpo"
+version = "0.1.0"
+description = "GRPO post-training of Qwen3-1.7B for text-to-SQL on Spider with an execution-based reward"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []  # core (extract/executor/compare/reward/schema/stats/analysis) is stdlib-only
+
+[project.optional-dependencies]
+data = ["datasets"]
+# On Kaggle the training stack is installed by the notebook's install cell (see requirements-kaggle.txt),
+# so these are listed for documentation and local GPU use only.
+train = ["unsloth", "trl", "vllm", "wandb", "datasets", "huggingface_hub"]
+report = ["matplotlib"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

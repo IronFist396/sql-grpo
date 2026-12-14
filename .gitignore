@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+outputs/
+unsloth_compiled_cache/
+wandb/
+.env
+results/*_raw.jsonl
+results/cache_*.jsonl
