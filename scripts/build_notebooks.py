@@ -24,34 +24,71 @@ os.environ["UNSLOTH_VLLM_STANDBY"] = "1"    # as in Unsloth's official Kaggle GR
 
 # Mirrors the install cell of Unsloth's Kaggle Qwen3 GRPO notebook (T4 branch), then installs our package
 # with --no-deps so it can't disturb the pinned stack.
-INSTALL = '''\
+#
+# Stale-module protection (general, not per-package): any distribution whose modules this kernel has
+# ALREADY imported is pinned to its current version via a uv constraints file. Upgrading such a package on
+# disk would leave the old code in memory and mix it with new files on disk (seen so far with pyarrow and
+# packaging). numpy/pillow/pyarrow/packaging are always pinned (Unsloth pins numpy/pillow too, for binary
+# compatibility with Kaggle's preinstalled scientific stack). A final check reports anything that still
+# changed while imported.
+INSTALL = r'''
 assert "YOUR_GITHUB_USER" not in REPO_URL, "Set REPO_URL in the settings cell"
-!pip install --upgrade -qqq uv
-try: import numpy, PIL; _numpy = f"numpy=={numpy.__version__}"; _pil = f"pillow=={PIL.__version__}"
-except Exception: _numpy, _pil = "numpy", "pillow"
-# Keep Kaggle's preinstalled pyarrow: upgrading it mid-session mixes old/new binaries
-# ("pyarrow.lib.Array size changed"). Read the version without importing pyarrow.
-import importlib.metadata as _md
-try: _pyarrow = f"pyarrow=={_md.version('pyarrow')}"
-except Exception: _pyarrow = "pyarrow"
-!uv pip install -qqq --upgrade vllm==0.11.2 {_numpy} {_pil} {_pyarrow} torchvision bitsandbytes xformers unsloth
-!uv pip install -qqq triton "huggingface_hub>=0.34.0" "datasets==4.3.0" {_pyarrow}
-# torchcodec (audio/video) is unused here and its broken FFmpeg link only produces noisy tracebacks
-!pip uninstall -y -q torchcodec
-try:
-    import importlib.metadata as _md
-    _torch_v = tuple(int(p) for p in _md.version("torch").split("+")[0].split(".")[:2])
-except Exception:
-    _torch_v = ()
-_torchao = "torchao>=0.16.0" if _torch_v >= (2, 10) else "torchao>=0.16.0,<0.18.0"
-!uv pip install -qqq --no-deps --upgrade "{_torchao}"
-!uv pip install -qqq transformers==4.57.6
-!uv pip install -qqq --no-deps trl==0.22.2
-# GIT_TERMINAL_PROMPT=0: fail fast instead of hanging on a username prompt if the repo URL is wrong or private
-!GIT_TERMINAL_PROMPT=0 pip install -q --no-deps --force-reinstall "git+{REPO_URL}"
-# Check the stack imports cleanly in a fresh process. If this passes but a later cell fails with
-# binary-incompatibility errors, the kernel holds stale modules: restart the kernel and skip this cell.
-!python -c "import pyarrow.parquet, datasets, trl, vllm; print('imports OK: datasets', datasets.__version__, '| trl', trl.__version__, '| vllm', vllm.__version__)"
+import os, sys, subprocess, importlib.metadata as md
+
+def sh(cmd, check=True):
+    print("$", cmd, flush=True)
+    r = subprocess.run(cmd, shell=True, text=True, capture_output=True,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})  # never hang on a git prompt
+    if r.returncode != 0 and check:
+        print(r.stdout[-3000:], r.stderr[-6000:], sep="\n")
+        raise RuntimeError(f"command failed (exit {r.returncode}): {cmd}")
+    return r
+
+# 1. Pin everything this kernel has already imported (+ the always-pinned set)
+before = {d.metadata["Name"].lower(): d.version for d in md.distributions() if d.metadata["Name"]}
+dist_of = md.packages_distributions()
+loaded = {m.split(".")[0] for m in list(sys.modules)}
+kernel_pins = sorted({d.lower() for m in loaded for d in dist_of.get(m, []) if d.lower() in before})
+always = [n for n in ("numpy", "pillow", "pyarrow", "packaging") if n in before]
+PINS = "/tmp/kernel_pins.txt"
+with open(PINS, "w") as f:
+    f.writelines(f"{n}=={before[n]}\n" for n in sorted(set(kernel_pins) | set(always)))
+print(f"pinned {len(set(kernel_pins) | set(always))} packages already loaded or always pinned:",
+      ", ".join(sorted(set(kernel_pins) | set(always))))
+
+# 2. Install the stack (versions from Unsloth's official Kaggle T4 notebook)
+sh("pip install -q --upgrade uv")
+torch_v = tuple(int(p) for p in md.version("torch").split("+")[0].split(".")[:2]) if "torch" in before else ()
+torchao = "torchao>=0.16.0" if torch_v >= (2, 10) else "torchao>=0.16.0,<0.18.0"
+main = "vllm==0.11.2 torchvision bitsandbytes xformers unsloth"
+r = sh(f"uv pip install -q -c {PINS} --upgrade {main}", check=False)
+if r.returncode != 0:
+    print(r.stderr[-4000:])
+    print("!!! Install conflicts with a package this kernel already imported (see above).")
+    print("!!! Retrying with only the always-pinned set; if the final check reports stale modules,")
+    print("!!! restart the kernel and run from the settings cell, skipping this one.")
+    with open(PINS, "w") as f:
+        f.writelines(f"{n}=={before[n]}\n" for n in always)
+    sh(f"uv pip install -q -c {PINS} --upgrade {main}")
+sh(f'uv pip install -q -c {PINS} triton "huggingface_hub>=0.34.0" "datasets==4.3.0"')
+sh("pip uninstall -y -q torchcodec", check=False)  # unused audio/video lib; its broken FFmpeg link is noisy
+sh(f'uv pip install -q --no-deps --upgrade "{torchao}"')
+sh(f"uv pip install -q -c {PINS} transformers==4.57.6")
+sh("uv pip install -q --no-deps trl==0.22.2")
+sh(f'pip install -q --no-deps --force-reinstall "git+{REPO_URL}"')
+
+# 3. Sanity checks
+print(sh('python -c "import pyarrow.parquet, datasets, trl, vllm, unsloth, sql_grpo; '
+         'print(\'imports OK in a fresh process\')"').stdout.strip()[-300:])
+after = {d.metadata["Name"].lower(): d.version for d in md.distributions() if d.metadata["Name"]}
+changed = {n for n, v in after.items() if before.get(n) != v}
+loaded_now = {m.split(".")[0] for m in list(sys.modules)}
+stale = sorted({d.lower() for m in loaded_now for d in dist_of.get(m, []) if d.lower() in changed})
+if stale:
+    print("!!! Upgraded while already imported:", stale)
+    print("!!! Restart the kernel, then run from the settings cell, SKIPPING this install cell.")
+else:
+    print("No stale modules: safe to continue without a restart.")
 '''
 
 VERSIONS = '''\
