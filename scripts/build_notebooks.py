@@ -176,7 +176,41 @@ assert _exit_code == 0, f"run failed (exit {_exit_code}): see the error above"
 """),
 ]
 
-NOTEBOOKS = {"01": ("01_base_sampling.ipynb", NB01), "02": ("02_grpo_train.ipynb", NB02)}
+# ---------------------------------------------------------------- notebook 03
+
+NB03 = [
+    md("""\
+# 03 · Evaluate the GRPO model on Spider dev
+
+**Kaggle settings:** Accelerator **GPU T4 x2**, Internet **on**. **Inputs:** the Spider dataset, notebook 01's output
+and notebook 02's output (Add Input → Your Work → Notebooks).
+
+Same prompts, same vLLM engine and same scorer as the base-model run in notebook 01:
+0. base re-run through this engine (must agree with notebook 01; makes the comparison fair)
+1. GRPO greedy → `grpo_greedy.jsonl`, `grpo_report.json`
+2. GRPO pass@k (n=16, T=1.0) → `grpo_samples.jsonl`, `grpo_passk.json`
+3. base → GRPO comparison → `comparison.json`, `base_vs_grpo.csv`
+
+~40 min. **Save Version → Save & Run All (commit)**. Outputs: `/kaggle/working/results/` (also holds copies of
+notebook 01/02's result files, so this one output has everything for the report).
+"""),
+    code("""\
+# ---- settings ----
+REPO_URL = "https://github.com/IronFist396/sql-grpo.git"
+ADAPTER = ""    # empty = final_adapter/ from notebook 02's output; or a HF repo id
+"""),
+    code(ENV),
+    code(INSTALL),
+    code("""\
+# Runs in a fresh process so the freshly installed packages are the ones loaded (no stale modules).
+flags = f"--adapter {ADAPTER}" if ADAPTER else ""
+!python -u -m sql_grpo.run_eval {flags}
+assert _exit_code == 0, f"run failed (exit {_exit_code}): see the error above"
+"""),
+]
+
+NOTEBOOKS = {"01": ("01_base_sampling.ipynb", NB01), "02": ("02_grpo_train.ipynb", NB02),
+             "03": ("03_eval.ipynb", NB03)}
 
 if __name__ == "__main__":
     import sys
