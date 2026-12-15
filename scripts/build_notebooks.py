@@ -122,5 +122,63 @@ flags = "--quick" if QUICK else ""
 """),
 ]
 
+# ---------------------------------------------------------------- notebook 02
+
+NB02 = [
+    md("""\
+# 02 · GRPO training
+
+**Kaggle settings:** Accelerator **GPU T4 x2**, Internet **on**. **Inputs:** the Spider dataset **and** notebook 01's
+output (Add Input → Your Work → Notebooks → `01_base_sampling`). Optional secrets (Add-ons → Secrets):
+`WANDB_API_KEY` (W&B logging), `HF_TOKEN` (push the adapter to the Hub).
+
+1. Run interactively with `SMOKE = True` (~20 min): 10 GRPO steps, prints s/step, peak memory, rewards and the
+   recommended `MAX_STEPS`.
+2. Set `SMOKE = False`, `MAX_STEPS` = the recommendation, then **Save Version → Save & Run All (commit)**.
+   Training stops by itself at `TIME_BUDGET_H` and saves, so the commit finishes inside Kaggle's 12 h limit.
+
+Outputs: `/kaggle/working/final_adapter/` (LoRA), `results/train_log.json`, `results/train_summary.json`,
+`outputs/checkpoint-*`.
+"""),
+    code("""\
+# ---- settings ----
+REPO_URL = "https://github.com/IronFist396/sql-grpo.git"
+SMOKE = True            # True: 10-step check (nothing saved); False: full run (commit)
+MAX_STEPS = 400         # set from the smoke test's recommendation
+TIME_BUDGET_H = 10.5    # training stops and saves after this many hours
+HUB_REPO_ID = ""        # e.g. "your-hf-user/qwen3-1.7b-spider-grpo"; empty = don't push
+"""),
+    code("""\
+# Secrets -> environment of the training subprocess (never printed).
+import os
+try:
+    from kaggle_secrets import UserSecretsClient
+    _s = UserSecretsClient()
+    for _k in ["WANDB_API_KEY", "HF_TOKEN"]:
+        try:
+            os.environ[_k] = _s.get_secret(_k)
+            print(f"{_k}: set")
+        except Exception:
+            print(f"{_k}: not set")
+except ImportError:
+    print("not on Kaggle: no secrets")
+"""),
+    code(ENV),
+    code(INSTALL),
+    code("""\
+# Runs in a fresh process so the freshly installed packages are the ones loaded (no stale modules).
+flags = "--smoke" if SMOKE else f"--max-steps {MAX_STEPS} --time-budget-h {TIME_BUDGET_H}"
+if HUB_REPO_ID:
+    flags += f" --hub-repo-id {HUB_REPO_ID}"
+!python -u -m sql_grpo.run_train {flags}
+"""),
+]
+
+NOTEBOOKS = {"01": ("01_base_sampling.ipynb", NB01), "02": ("02_grpo_train.ipynb", NB02)}
+
 if __name__ == "__main__":
-    write("01_base_sampling.ipynb", NB01)
+    import sys
+
+    # python scripts/build_notebooks.py 02   (default: all; careful, overwrites run notebooks)
+    for key in sys.argv[1:] or NOTEBOOKS:
+        write(*NOTEBOOKS[key])
