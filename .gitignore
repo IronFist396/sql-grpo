@@ -11,3 +11,6 @@ wandb/
 .env
 results/*_raw.jsonl
 results/cache_*.jsonl
+
+# trained LoRA adapter (70 MB): published on the HF Hub, not in git
+final_adapter/

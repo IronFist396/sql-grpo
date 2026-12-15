@@ -3,7 +3,6 @@
     python scripts/gold_check.py --spider-root path/to/spider [--out results/gold_greedy.jsonl]
 
 Also prints 5 random prompts (message form) and the training-filter counts.
-The written gold_greedy.jsonl can be fed to testsuite_score.py, which must also give 100%.
 """
 
 from __future__ import annotations

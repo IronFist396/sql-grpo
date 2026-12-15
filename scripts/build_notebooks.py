@@ -209,8 +209,49 @@ assert _exit_code == 0, f"run failed (exit {_exit_code}): see the error above"
 """),
 ]
 
+# ---------------------------------------------------------------- notebook 04
+
+NB04 = [
+    md("""\
+# 04 · GLM reference row (API, no GPU)
+
+**Kaggle settings:** Accelerator **None**, Internet **on**. **Inputs:** the Spider dataset and notebook 01's output.
+**Secrets** (Add-ons → Secrets): `GLM_API_KEY`, `GLM_BASE_URL`, `GLM_MODEL`.
+
+Same 1,034 dev prompts and same scorer as the Qwen runs, greedy (temperature 0). ~20 min.
+Outputs: `/kaggle/working/results/glm_greedy.jsonl`, `glm_report.json`, `glm_raw.jsonl`.
+"""),
+    code("""\
+REPO_URL = "https://github.com/IronFist396/sql-grpo.git"
+"""),
+    code("""\
+# Secrets -> environment of the subprocess (never printed).
+import os
+from kaggle_secrets import UserSecretsClient
+_s = UserSecretsClient()
+for _k in ["GLM_API_KEY", "GLM_BASE_URL", "GLM_MODEL"]:
+    os.environ[_k] = _s.get_secret(_k)
+print("model:", os.environ["GLM_MODEL"])
+"""),
+    code("""\
+import glob, os, subprocess, sys
+subprocess.run(["git", "clone", "-q", "--depth", "1", REPO_URL, "/kaggle/working/sql-grpo"], check=True,
+               env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+sys.path.insert(0, "/kaggle/working/sql-grpo/src")
+from sql_grpo.config import find_spider_root
+SPIDER = find_spider_root("/kaggle/input")
+ROWS = sorted(glob.glob("/kaggle/input/**/dev_rows.jsonl", recursive=True))[0]
+print(SPIDER, ROWS)
+"""),
+    code("""\
+!cd /kaggle/working/sql-grpo && python -u scripts/api_eval.py --spider-root {SPIDER} --rows {ROWS} --results-dir /kaggle/working/results
+assert _exit_code == 0, f"run failed (exit {_exit_code}): see the error above"
+!rm -rf /kaggle/working/sql-grpo
+"""),
+]
+
 NOTEBOOKS = {"01": ("01_base_sampling.ipynb", NB01), "02": ("02_grpo_train.ipynb", NB02),
-             "03": ("03_eval.ipynb", NB03)}
+             "03": ("03_eval.ipynb", NB03), "04": ("04_glm_reference.ipynb", NB04)}
 
 if __name__ == "__main__":
     import sys
