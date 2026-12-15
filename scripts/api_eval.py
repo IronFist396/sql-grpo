@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 import sys
 import time
@@ -67,7 +69,7 @@ def main():
     ap.add_argument("--results-dir", default="results")
     ap.add_argument("--name", default="glm")
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--sleep", type=float, default=0.0, help="seconds between requests (rate limits)")
+    ap.add_argument("--workers", type=int, default=8, help="concurrent API requests")
     args = ap.parse_args()
 
     key, base, model = os.environ["GLM_API_KEY"], os.environ["GLM_BASE_URL"], os.environ["GLM_MODEL"]
@@ -86,18 +88,25 @@ def main():
     if os.path.exists(raw_path):
         cache = {r["idx"]: r["raw"] for r in load_jsonl(raw_path)}
     os.makedirs(args.results_dir, exist_ok=True)
-    with open(raw_path, "a", encoding="utf-8") as f:
-        for i, r in enumerate(rows):
-            if r["idx"] in cache:
-                continue
-            msgs = build_messages(serialize_schema(r["db_path"]), r["question"])
-            cache[r["idx"]] = chat(base, key, model, msgs, max_tokens, extra)
-            f.write(json.dumps({"idx": r["idx"], "model": model, "raw": cache[r["idx"]]}, ensure_ascii=False) + "\n")
-            f.flush()
-            if (i + 1) % 50 == 0:
-                print(f"  {i + 1}/{len(rows)}", flush=True)
-            if args.sleep:
-                time.sleep(args.sleep)
+    todo = [r for r in rows if r["idx"] not in cache]
+    lock = threading.Lock()
+
+    def ask(r):
+        return r["idx"], chat(base, key, model, build_messages(serialize_schema(r["db_path"]), r["question"]),
+                              max_tokens, extra)
+
+    t0 = time.time()
+    # requests are network-bound, so threads run them concurrently; finished ones are appended to the cache
+    # file as they arrive, so an interrupted run resumes where it stopped
+    with open(raw_path, "a", encoding="utf-8") as f, ThreadPoolExecutor(max_workers=args.workers) as pool:
+        for n, fut in enumerate(as_completed([pool.submit(ask, r) for r in todo]), 1):
+            idx, raw = fut.result()
+            with lock:
+                cache[idx] = raw
+                f.write(json.dumps({"idx": idx, "model": model, "raw": raw}, ensure_ascii=False) + "\n")
+                f.flush()
+            if n % 100 == 0 or n == len(todo):
+                print(f"  {n}/{len(todo)} requests ({time.time() - t0:.0f}s)", flush=True)
 
     recs = score_greedy(rows, [cache[r["idx"]] for r in rows])
     save_jsonl(recs, os.path.join(args.results_dir, f"{args.name}_greedy.jsonl"))
