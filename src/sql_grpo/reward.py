@@ -40,16 +40,32 @@ _gold_cache: dict[tuple[str, str], ExecResult] = {}
 _gold_lock = threading.Lock()
 
 
-def gold_result(db_path: str, gold_sql: str, timeout_s: float = 3.0, max_rows: int = 10_000) -> ExecResult:
+GOLD_TIMEOUT_S = 30.0  # gold queries are trusted; a short timeout only fails them when the CPU is busy
+
+
+def gold_result(db_path: str, gold_sql: str, timeout_s: float = GOLD_TIMEOUT_S, max_rows: int = 10_000) -> ExecResult:
+    """Execute (once) and cache the gold query. Failures are not cached, so a transient one is retried."""
     key = (db_path, gold_sql)
     with _gold_lock:
         hit = _gold_cache.get(key)
     if hit is not None:
         return hit
-    res = execute(db_path, gold_sql, timeout_s=timeout_s, max_rows=max_rows)
-    with _gold_lock:
-        _gold_cache[key] = res
+    res = execute(db_path, gold_sql, timeout_s=max(timeout_s, GOLD_TIMEOUT_S), max_rows=max_rows)
+    if res.status == "ok":
+        with _gold_lock:
+            _gold_cache[key] = res
     return res
+
+
+def warm_gold_cache(rows: list[dict], max_rows: int = 10_000, max_workers: int = 4) -> list[dict]:
+    """Run every gold query up front; return the rows whose gold executes (drop the rest, with a message)."""
+    jobs = [(r["db_path"], r["gold_sql"]) for r in rows]
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        res = list(pool.map(lambda j: gold_result(j[0], j[1], max_rows=max_rows), jobs))
+    kept = [r for r, g in zip(rows, res) if g.status == "ok"]
+    if len(kept) != len(rows):
+        print(f"[reward] dropped {len(rows) - len(kept)} rows whose gold query fails", flush=True)
+    return kept
 
 
 def completion_text(completion) -> str:
@@ -69,11 +85,17 @@ def score_sql(
     timeout_s: float = 3.0,
     max_rows: int = 10_000,
     exec_bonus: float = 0.1,
+    gold_errors: str = "raise",
 ) -> Outcome:
+    """gold_errors="raise" (eval: must never happen silently) or "zero" (training: reward 0 for the whole
+    group, which gives zero advantage, i.e. the prompt is skipped instead of crashing a multi-hour run)."""
     if pred_sql is None:
         return Outcome("no_sql", 0.0)
-    gold = gold_result(db_path, gold_sql, timeout_s, max_rows)
+    gold = gold_result(db_path, gold_sql, max_rows=max_rows)
     if gold.status != "ok":
+        if gold_errors == "zero":
+            print(f"[reward] WARNING gold query failed ({gold.status}); scoring 0: {gold_sql[:120]}", flush=True)
+            return Outcome("error", 0.0, pred_sql, f"gold failed: {gold.status}")
         raise ValueError(f"gold query failed ({gold.status}: {gold.error}); filter such examples out first")
     pred = execute(db_path, pred_sql, timeout_s=timeout_s, max_rows=max_rows)
     if pred.status != "ok":
@@ -107,7 +129,7 @@ def make_reward_functions(
     main reward just computed, so nothing is executed twice.
     """
     last: dict[tuple[str, str, str], Outcome] = {}
-    kw = dict(timeout_s=timeout_s, max_rows=max_rows, exec_bonus=exec_bonus)
+    kw = dict(timeout_s=timeout_s, max_rows=max_rows, exec_bonus=exec_bonus, gold_errors="zero")
 
     def _outcomes(completions, db_path, gold_sql) -> list[Outcome]:
         texts = [completion_text(c) for c in completions]

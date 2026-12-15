@@ -119,6 +119,7 @@ QUICK = True        # True: 50-prompt check run; False: full run (commit)
 # Runs in a fresh process so the freshly installed packages are the ones loaded (no stale modules).
 flags = "--quick" if QUICK else ""
 !python -u -m sql_grpo.run_base_sampling {flags}
+assert _exit_code == 0, f"run failed (exit {_exit_code}): see the error above"
 """),
 ]
 
@@ -171,6 +172,7 @@ flags = "--smoke" if SMOKE else f"--max-steps {MAX_STEPS} --time-budget-h {TIME_
 if HUB_REPO_ID:
     flags += f" --hub-repo-id {HUB_REPO_ID}"
 !python -u -m sql_grpo.run_train {flags}
+assert _exit_code == 0, f"run failed (exit {_exit_code}): see the error above"
 """),
 ]
 

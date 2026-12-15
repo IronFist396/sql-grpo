@@ -77,6 +77,11 @@ def main(argv=None):
     rows = rebase_db_paths(load_jsonl(_find_file(args.input_root, "train_filtered.jsonl")), cfg.spider_root)
     missing = [r["db_path"] for r in rows if not os.path.exists(r["db_path"])]
     assert not missing, f"{len(missing)} databases missing, e.g. {missing[:3]}"
+    from .reward import warm_gold_cache
+
+    t = time.time()
+    rows = warm_gold_cache(rows, cfg.max_rows, cfg.exec_workers)  # gold results cached before training starts
+    print(f"gold results cached for {len(rows)} rows in {time.time() - t:.0f}s", flush=True)
     print(f"Spider root: {cfg.spider_root} | train prompts: {len(rows)} | smoke: {args.smoke} | "
           f"max_steps: {cfg.max_steps}", flush=True)
 
